@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Police Recruit Navigation Simulator</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: "Roboto", sans-serif;
+      }
+      #map, #street-view {
+        height: 100%;
+        width: 100%;
+      }
+      .hidden {
+        display: none;
+      }
+      .toggle-checkbox:checked {
+        right: 0;
+        border-color: #4f46e5;
+      }
+      .toggle-checkbox:checked + .toggle-label {
+        background-color: #4f46e5;
+      }
+      .spinner {
+        border: 2px solid rgba(255, 255, 255, 0.3);
+        border-radius: 50%;
+        border-top: 2px solid #fff;
+        width: 16px;
+        height: 16px;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      .map-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0,0,0,0.5);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 10;
+      }
+    </style>
+  </head>
+  <body class="bg-gray-800 text-white flex h-screen overflow-hidden">
+    <!-- Controls Panel -->
+    <div class="w-full max-w-sm bg-gray-900 h-full p-6 shadow-2xl flex flex-col space-y-6 overflow-y-auto">
+      <div class="text-center">
+        <h1 id="agency-name" class="text-2xl font-bold">Navigation Simulator</h1>
+        <p class="text-sm text-gray-400">Law Enforcement Training Tool</p>
+      </div>
+      
+      <div class="bg-gray-800 p-4 rounded-lg">
+        <label for="api-key" class="block mb-2 text-sm font-medium text-gray-300">Google Maps API Key</label>
+        <div class="flex space-x-2">
+          <input type="text" id="api-key" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5" placeholder="Enter your API Key">
+          <button id="load-map-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 whitespace-nowrap">Load Map</button>
+        </div>
+        <p id="api-key-error" class="text-red-400 text-xs mt-2 hidden">Please enter a valid API key.</p>
+      </div>
+
+      <div id="simulation-controls" class="hidden flex-grow flex flex-col space-y-6">
+        <div class="bg-gray-800 p-4 rounded-lg space-y-4">
+            <div>
+              <label for="start" class="block mb-2 text-sm font-medium text-gray-300">Start Location</label>
+              <input type="text" id="start" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5" value="Police Headquarters">
+            </div>
+            <div>
+              <label for="end" class="block mb-2 text-sm font-medium text-gray-300">Emergency Location</label>
+              <input type="text" id="end" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5" placeholder="Enter address or generate scenario">
+              <div id="scenario-display" class="mt-2 text-sm text-cyan-300 bg-gray-700 p-2 rounded hidden"></div>
+            </div>
+        </div>
+        
+        <div class="bg-gray-800 p-4 rounded-lg space-y-4">
+            <h2 class="font-semibold text-lg">Settings</h2>
+            <div class="flex items-center justify-between">
+                <span class="text-gray-300">Simulate Rush Hour</span>
+                <div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+                    <input type="checkbox" name="toggle" id="rush-hour-toggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"/>
+                    <label for="rush-hour-toggle" class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-600 cursor-pointer"></label>
+                </div>
+            </div>
+            <p id="rush-hour-notice" class="text-xs text-yellow-400 hidden">Simulating weekday 5:15 PM traffic.</p>
+            <div>
+              <label for="jurisdiction" class="block mb-2 text-sm font-medium text-gray-300">Default Jurisdiction</label>
+              <input type="text" id="jurisdiction" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5" value="Denton, TX">
+              <p id="jurisdiction-error" class="text-red-400 text-xs mt-2 hidden">Could not find the specified jurisdiction.</p>
+            </div>
+             <div>
+              <label for="agency-name-input" class="block mb-2 text-sm font-medium text-gray-300">Agency Name</label>
+              <input type="text" id="agency-name-input" class="bg-gray-700 border border-gray-600 text-white text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2.5" value="Denton Police Department">
+            </div>
+        </div>
+
+        <div class="flex space-x-2">
+          <button id="start-sim" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300">Start Simulation</button>
+          <button id="generate-scenario" class="w-full bg-purple-600 hover:bg-purple-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300 flex items-center justify-center space-x-2">
+            <span>✨ Generate Scenario</span>
+          </button>
+        </div>
+        <button id="stop-sim" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-lg transition duration-300 hidden">Stop Simulation</button>
+
+        <div id="route-details" class="bg-gray-800 p-4 rounded-lg hidden space-y-3">
+            <h2 class="font-semibold text-lg border-b border-gray-700 pb-2">Route Details</h2>
+            <div id="timer" class="text-center text-2xl font-bold">00:00</div>
+            <p class="text-sm text-gray-400">To: <span id="destination-address" class="font-medium text-gray-200"></span></p>
+            <p class="text-sm text-gray-400">Distance: <span id="route-distance" class="font-medium text-gray-200"></span></p>
+            <p class="text-sm text-gray-400">Est. Travel Time: <span id="route-duration" class="font-medium text-gray-200"></span></p>
+            <button id="debrief-btn" class="w-full mt-2 bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded-lg transition duration-300 flex items-center justify-center space-x-2">
+                <span>✨ Get AI Debrief</span>
+            </button>
+            <div id="debrief-display" class="mt-2 text-sm text-gray-300 bg-gray-700 p-3 rounded hidden"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map & Street View -->
+    <div class="flex-grow h-full flex flex-col">
+      <div id="map-container" class="w-full h-1/2 relative flex items-center justify-center bg-gray-700">
+        <div id="map-loader" class="map-overlay hidden"><div class="spinner"></div></div>
+        <div id="map-placeholder" class="text-center p-4">
+          <h2 class="text-xl font-semibold mb-2">Map View</h2>
+          <p>Please enter a valid Google Maps API Key and click "Load Map" to begin.</p>
+        </div>
+        <div id="map" class="hidden"></div>
+      </div>
+      <div id="street-view-container" class="w-full h-1/2 flex items-center justify-center bg-gray-600">
+        <div id="street-view-placeholder" class="text-center p-4">
+          <h2 class="text-xl font-semibold mb-2">Street View</h2>
+          <p>First-person perspective will appear here.</p>
+        </div>
+        <div id="street-view" class="hidden"></div>
+      </div>
+    </div>
+
+    <script>
+      let map, streetView, directionsService, directionsRenderer, trafficLayer, geocoder, placesService;
+      let timerInterval, seconds = 0, simulationRunning = false, vehicleMarker, destinationMarker, animationInterval;
+      let lastRouteDetails = {};
+
+      function loadGoogleMapsScript(apiKey) {
+        const existingScript = document.querySelector('script[src*="maps.googleapis.com"]');
+        if (existingScript) existingScript.remove();
+
+        const script = document.createElement('script');
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&callback=initMap&libraries=geometry,places`;
+        script.async = true;
+        script.defer = true;
+        document.head.appendChild(script);
+        script.onerror = () => {
+          document.getElementById('api-key-error').textContent = 'Failed to load map. Check API key and enabled APIs.';
+          document.getElementById('api-key-error').classList.remove('hidden');
+        };
+      }
+      
+      document.getElementById('load-map-btn').addEventListener('click', () => {
+        const apiKey = document.getElementById('api-key').value;
+        if (apiKey) {
+          document.getElementById('api-key-error').classList.add('hidden');
+          loadGoogleMapsScript(apiKey);
+        } else {
+          document.getElementById('api-key-error').textContent = 'Please enter an API key.';
+          document.getElementById('api-key-error').classList.remove('hidden');
+        }
+      });
+
+      function initMap() {
+        ['map-placeholder', 'street-view-placeholder'].forEach(id => document.getElementById(id).style.display = 'none');
+        ['map', 'street-view', 'simulation-controls'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+
+        if (typeof google.maps.places === 'undefined') {
+            const scenarioBtn = document.getElementById('generate-scenario');
+            scenarioBtn.disabled = true;
+            scenarioBtn.title = "Places API not loaded.";
+            scenarioBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        }
+
+        directionsService = new google.maps.DirectionsService();
+        directionsRenderer = new google.maps.DirectionsRenderer({ suppressMarkers: true, preserveViewport: true });
+        trafficLayer = new google.maps.TrafficLayer();
+        geocoder = new google.maps.Geocoder();
+        
+        const initialCenter = { lat: 33.2148, lng: -97.1331 };
+
+        map = new google.maps.Map(document.getElementById("map"), {
+          center: initialCenter,
+          zoom: 13,
+          mapTypeId: "roadmap",
+          styles: [ // Dark mode map style
+            { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
+            { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
+            { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
+            { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+            { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+            { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#263c3f" }] },
+            { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#6b9a76" }] },
+            { featureType: "road", elementType: "geometry", stylers: [{ color: "#38414e" }] },
+            { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#212a37" }] },
+            { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#9ca5b3" }] },
+            { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#746855" }] },
+            { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#1f2835" }] },
+            { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#f3d19c" }] },
+            { featureType: "transit", elementType: "geometry", stylers: [{ color: "#2f3948" }] },
+            { featureType: "transit.station", elementType: "labels.text.fill", stylers: [{ color: "#d59563" }] },
+            { featureType: "water", elementType: "geometry", stylers: [{ color: "#17263c" }] },
+            { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#515c6d" }] },
+            { featureType: "water", elementType: "labels.text.stroke", stylers: [{ color: "#17263c" }] },
+          ],
+        });
+
+        placesService = new google.maps.places.PlacesService(map);
+        directionsRenderer.setMap(map);
+
+        streetView = new google.maps.StreetViewPanorama(document.getElementById("street-view"), {
+          position: initialCenter,
+          pov: { heading: 34, pitch: 10 },
+          visible: true,
+          motionTracking: false,
+          motionTrackingControl: false
+        });
+        map.setStreetView(streetView);
+        
+        setupEventListeners();
+        updateJurisdiction();
+        updateAgencyName();
+      }
+
+      function setupEventListeners() {
+        document.getElementById("start-sim").addEventListener("click", startSimulation);
+        document.getElementById("stop-sim").addEventListener("click", stopSimulation);
+        document.getElementById("generate-scenario").addEventListener("click", handleGenerateScenario);
+        document.getElementById("jurisdiction").addEventListener("change", updateJurisdiction);
+        document.getElementById("agency-name-input").addEventListener("change", updateAgencyName);
+        document.getElementById("debrief-btn").addEventListener("click", getAIDebrief);
+        
+        const rushHourToggle = document.getElementById('rush-hour-toggle');
+        rushHourToggle.addEventListener('change', (e) => {
+            trafficLayer.setMap(e.target.checked ? map : null);
+            document.getElementById('rush-hour-notice').classList.toggle('hidden', !e.target.checked);
+        });
+      }
+
+      function updateJurisdiction() {
+          const jurisdiction = document.getElementById('jurisdiction').value;
+          const errorEl = document.getElementById('jurisdiction-error');
+          geocoder.geocode({ 'address': jurisdiction }, (results, status) => {
+              if (status === 'OK') {
+                  errorEl.classList.add('hidden');
+                  map.setCenter(results[0].geometry.location);
+                  streetView.setPosition(results[0].geometry.location);
+                  document.getElementById('start').value = `Police Headquarters, ${jurisdiction}`;
+              } else {
+                  errorEl.classList.remove('hidden');
+              }
+          });
+      }
+      
+      function updateAgencyName() {
+          const newName = document.getElementById('agency-name-input').value;
+          document.getElementById('agency-name').textContent = newName || "Navigation Simulator";
+      }
+
+      function startSimulation() {
+        if (simulationRunning) return;
+        
+        const start = document.getElementById("start").value;
+        const end = document.getElementById("end").value;
+
+        if (!start || !end) {
+          alert("Please enter both a start and end location.");
+          return;
+        }
+        
+        resetUIBeforeSimulation();
+        calculateAndDisplayRoute(start, end);
+      }
+
+      function stopSimulation() {
+          simulationRunning = false;
+          clearInterval(animationInterval);
+          stopTimer();
+          toggleSimulationButtons(false);
+      }
+
+      function resetUIBeforeSimulation() {
+        document.getElementById('route-details').classList.add('hidden');
+        document.getElementById('debrief-display').classList.add('hidden');
+        document.getElementById('debrief-display').textContent = '';
+        directionsRenderer.setDirections({routes: []}); // Clear previous route from map
+        if (vehicleMarker) vehicleMarker.setMap(null);
+        if (destinationMarker) destinationMarker.setMap(null);
+      }
+
+      function calculateAndDisplayRoute(start, end) {
+        document.getElementById('map-loader').classList.remove('hidden');
+        const isRushHour = document.getElementById('rush-hour-toggle').checked;
+        const request = {
+          origin: start,
+          destination: end,
+          travelMode: google.maps.TravelMode.DRIVING,
+          drivingOptions: isRushHour ? {
+            departureTime: new Date(Date.now() + 60000), // a minute in the future
+            trafficModel: 'pessimistic'
+          } : undefined
+        };
+
+        directionsService.route(request, (response, status) => {
+          document.getElementById('map-loader').classList.add('hidden');
+          if (status === "OK") {
+            toggleSimulationButtons(true);
+            startTimer();
+            directionsRenderer.setDirections(response);
+            const route = response.routes[0].legs[0];
+            
+            const durationText = isRushHour && route.duration_in_traffic ? route.duration_in_traffic.text : route.duration.text;
+            lastRouteDetails = { start: route.start_address, end: route.end_address, distance: route.distance.text, duration: durationText, rushHour: isRushHour };
+
+            document.getElementById('route-details').classList.remove('hidden');
+            document.getElementById('destination-address').textContent = route.end_address;
+            document.getElementById('route-distance').textContent = route.distance.text;
+            document.getElementById('route-duration').textContent = durationText;
+
+            const vehicleIcon = { url: "https://maps.google.com/mapfiles/ms/icons/police.png", scaledSize: new google.maps.Size(40, 40) };
+            vehicleMarker = new google.maps.Marker({ position: route.start_location, map: map, icon: vehicleIcon });
+            destinationMarker = new google.maps.Marker({ position: route.end_location, map: map, icon: "https://maps.google.com/mapfiles/ms/icons/red-dot.png" });
+
+            streetView.setPosition(route.start_location);
+            animateVehicle(response.routes[0]);
+          } else {
+            alert("Directions request failed: " + status);
+          }
+        });
+      }
+
+      function animateVehicle(route) {
+        simulationRunning = true;
+        let step = 0;
+        const path = route.overview_path;
+        animationInterval = setInterval(() => {
+          if (!simulationRunning || step >= path.length) {
+            stopSimulation();
+            return;
+          }
+          const position = path[step];
+          vehicleMarker.setPosition(position);
+          map.panTo(position);
+          streetView.setPosition(position);
+
+          if (step + 1 < path.length) {
+            const nextPosition = path[step + 1];
+            const heading = google.maps.geometry.spherical.computeHeading(position, nextPosition);
+            streetView.setPov({ heading: heading, pitch: 0 });
+          }
+          step++;
+        }, 1700);
+      }
+
+      async function callGeminiAPI(prompt, button) {
+          const originalContent = button.innerHTML;
+          button.innerHTML = `<div class="spinner"></div>`;
+          button.disabled = true;
+
+          try {
+              const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+              const apiKey = ""
+              const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+              const response = await fetch(apiUrl, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload)
+              });
+              if (!response.ok) throw new Error(`API call failed: ${response.status}`);
+              const result = await response.json();
+              return result.candidates?.[0]?.content?.parts?.[0]?.text;
+          } catch (error) {
+              console.error("Gemini API call failed:", error);
+              return null;
+          } finally {
+              button.innerHTML = originalContent;
+              button.disabled = false;
+          }
+      }
+      
+      async function handleGenerateScenario() {
+        const scenarioBtn = document.getElementById('generate-scenario');
+        const address = await generateRandomAddress();
+        if (!address) return;
+
+        document.getElementById('end').value = address;
+        const prompt = `You are a police dispatcher. Create a brief, realistic, and non-violent emergency call scenario for a new police recruit. The location is ${address}. Keep it under 20 words.`;
+        
+        const scenario = await callGeminiAPI(prompt, scenarioBtn);
+        if(scenario) {
+            const scenarioDisplay = document.getElementById('scenario-display');
+            scenarioDisplay.textContent = scenario;
+            scenarioDisplay.classList.remove('hidden');
+        }
+      }
+
+      async function getAIDebrief() {
+        const debriefBtn = document.getElementById('debrief-btn');
+        const debriefDisplay = document.getElementById('debrief-display');
+        debriefDisplay.classList.remove('hidden');
+        debriefDisplay.textContent = 'Generating debrief...';
+
+        const { start, end, distance, duration, rushHour } = lastRouteDetails;
+        const prompt = `I am a police recruit who just completed a driving simulation. Provide a concise training debrief.
+        - Start: ${start}
+        - End: ${end}
+        - Distance: ${distance}
+        - My response time: ${document.getElementById('timer').textContent}
+        - Estimated travel time: ${duration}
+        - Traffic conditions: ${rushHour ? 'Simulated rush hour' : 'Normal'}
+        Focus on potential hazards or points of interest along such a route (e.g., schools, hospitals, dense commercial areas) and provide one key piece of advice on situational awareness. Keep it under 60 words.`;
+
+        const debrief = await callGeminiAPI(prompt, debriefBtn);
+        debriefDisplay.textContent = debrief || 'Could not generate debrief.';
+      }
+
+      function generateRandomAddress() {
+        return new Promise((resolve) => {
+            const mapBounds = map.getBounds();
+            if (!mapBounds) {
+                alert("Map is not ready yet. Please wait.");
+                return resolve(null);
+            }
+            const sw = mapBounds.getSouthWest();
+            const ne = mapBounds.getNorthEast();
+            const randomLat = sw.lat() + Math.random() * (ne.lat() - sw.lat());
+            const randomLng = sw.lng() + Math.random() * (ne.lng() - sw.lng());
+            const randomPoint = new google.maps.LatLng(randomLat, randomLng);
+
+            geocoder.geocode({ location: randomPoint }, (results, status) => {
+                if (status === "OK" && results[0]) {
+                    resolve(results[0].formatted_address);
+                } else {
+                    alert("Could not generate a random location. Please try again.");
+                    resolve(null);
+                }
+            });
+        });
+      }
+
+      function startTimer() {
+        seconds = 0;
+        updateTimer();
+        timerInterval = setInterval(() => {
+          seconds++;
+          updateTimer();
+        }, 1000);
+      }
+
+      function stopTimer() {
+        clearInterval(timerInterval);
+      }
+
+      function updateTimer() {
+        const minutes = Math.floor(seconds / 60);
+        const remainingSeconds = seconds % 60;
+        document.getElementById("timer").textContent = `${String(minutes).padStart(2, "0")}:${String(remainingSeconds).padStart(2, "0")}`;
+      }
+
+      function toggleSimulationButtons(isSimulating) {
+          document.getElementById('start-sim').classList.toggle('hidden', isSimulating);
+          document.getElementById('generate-scenario').classList.toggle('hidden', isSimulating);
+          document.getElementById('stop-sim').classList.toggle('hidden', !isSimulating);
+      }
+    </script>
+  </body>
+</html>
